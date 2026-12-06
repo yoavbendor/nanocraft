@@ -28,9 +28,9 @@ set(NANOCRAFT_SANITIZER "" CACHE STRING "Sanitizers for tests/bench/examples: ''
 #      SYSTEM: their headers are not subject to nanocraft's -Wshadow / -Werror.
 include(FetchContent)
 set(NANOCRAFT_NANOM_GIT_URL "https://github.com/yoavbendor/nanom.git" CACHE STRING "nanom repository")
-set(NANOCRAFT_NANOM_GIT_TAG "16f8ec1d1113bb6b99160949d1a9b87dcf88c374" CACHE STRING "nanom commit")
+set(NANOCRAFT_NANOM_GIT_TAG "181cfad75bccffbc9d10a84c6cb33649e809d55b" CACHE STRING "nanom commit")
 set(NANOCRAFT_NANOWIRE_GIT_URL "https://github.com/yoavbendor/nanowire.git" CACHE STRING "nanowire repository")
-set(NANOCRAFT_NANOWIRE_GIT_TAG "cc6ed6e43eb18776cb6f26f04a773ab6653456d1" CACHE STRING "nanowire commit")
+set(NANOCRAFT_NANOWIRE_GIT_TAG "771a5a6d68f21dcd754b55dbd1a9819273738a24" CACHE STRING "nanowire commit")
 if(NOT TARGET nanom::nanom)
   FetchContent_Declare(nanom
     GIT_REPOSITORY ${NANOCRAFT_NANOM_GIT_URL}

@@ -51,6 +51,7 @@
 #include <nanowire/autosar_pdu.hpp>
 #include <nanowire/ethernet.hpp>
 #include <nanowire/ip.hpp>
+#include <nanowire/ptp.hpp>
 #include <nanowire/someip.hpp>
 #include <nanowire/someip_sd.hpp>
 #include <nanowire/transport.hpp>
@@ -60,21 +61,12 @@
 #include <string_view>
 
 // ---------------------------------------------------------------------------------------------
-// nanocraft-side layers for nanowire wire structs that have no fixed-size builder (yet)
+// nanocraft-side convenience wrappers (kept for backward compatibility alongside nanowire's
+// native fixed-size SD / IpduM layers)
 // ---------------------------------------------------------------------------------------------
 namespace nanocraft::proto {
-/// The options-array length word of an SD message. nanowire has no wire struct for it (yet).
-struct sd_options_hdr {
-  nanom::be<std::uint32_t> length;
-};
-}  // namespace nanocraft::proto
 
-NANOM_DESCRIBE(nanocraft::proto::sd_options_hdr, length);
-
-namespace nanocraft::proto {
-
-/// AUTOSAR IpduM contained-PDU short header [ID:24][DLC:8] (big endian); dlc = the bytes after it
-/// (a template payload of more than 255 bytes wraps: keep contained PDUs short).
+/// AUTOSAR IpduM contained-PDU short header [ID:24][DLC:8] (big endian); dlc = the bytes after it.
 struct ipdum_short {
   std::uint32_t id = 0;
   static constexpr std::size_t size() noexcept { return 4; }
@@ -107,12 +99,12 @@ struct sd_header {
 /// sd_eventgroup_entry{nanowire::sd_entry::subscribe(svc, inst, major, eventgroup)}.
 struct sd_eventgroup_entry : nanowire::sd_entry {};
 
-/// The options-array length word; options_length covers every byte after it (the option layers,
-/// then the template payload: extra raw options).
+/// The options-array length word; options_length covers every byte after it (backed by
+/// nanowire::wire::sd_options_length).
 struct sd_options {
   static constexpr std::size_t size() noexcept { return 4; }
   constexpr bool write(std::byte* p, const nanowire::build_ctx& c) const noexcept {
-    return c.after <= 0xFFFFFFFFu && nanowire::emit_wire(sd_options_hdr{std::uint32_t(c.after)}, p) == 4;
+    return c.after <= 0xFFFFFFFFu && nanowire::emit_wire(nanowire::wire::sd_options_length{std::uint32_t(c.after)}, p) == 4;
   }
 };
 
@@ -248,7 +240,13 @@ struct layer_info<proto::sd_eventgroup_entry> {
 template <>
 struct layer_info<proto::sd_options> {
   static constexpr std::string_view name = "sd_options";
-  using wire = proto::sd_options_hdr;
+  using wire = nanowire::wire::sd_options_length;
+  static constexpr std::array lengths{length_spec{"length", 4, 0}};
+};
+template <>
+struct layer_info<nanowire::sd_options_length> {
+  static constexpr std::string_view name = "sd_options";
+  using wire = nanowire::wire::sd_options_length;
   static constexpr std::array lengths{length_spec{"length", 4, 0}};
 };
 template <>
@@ -288,6 +286,55 @@ struct layer_info<proto::ipdum_long> {
   using wire = nanowire::wire::ipdum_long_hdr;
   static constexpr std::array lengths{length_spec{"dlc", 8, 0}};
 };
+template <>
+struct layer_info<nanowire::ipdum_short_header> {
+  static constexpr std::string_view name = "ipdum";
+  using wire = nanowire::wire::ipdum_short_hdr;
+  static constexpr std::array lengths{length_spec{"dlc", 4, 0}};
+};
+template <>
+struct layer_info<nanowire::ipdum_long_header> {
+  static constexpr std::string_view name = "ipdum";
+  using wire = nanowire::wire::ipdum_long_hdr;
+  static constexpr std::array lengths{length_spec{"dlc", 8, 0}};
+};
+
+// ---- IEEE 1588v2 / 802.1AS PTP (L2 EtherType 0x88F7 or UDP 319 / 320)
+
+template <>
+struct layer_info<nanowire::ptp_header> {
+  static constexpr std::string_view name = "ptp";
+  using wire = nanowire::wire::ptp_hdr;
+  static constexpr std::array lengths{length_spec{"message_length", 0, 0}};
+  static constexpr std::string_view check(const nanowire::ptp_header& l) {
+    return l.message_length ? nwl::length_override : "";
+  }
+};
+template <>
+struct layer_info<nanowire::ptp_sync_body> {
+  static constexpr std::string_view name = "ptp_sync";
+  using wire = nanowire::wire::ptp_sync_body;
+};
+template <>
+struct layer_info<nanowire::ptp_pdelay_req_body> {
+  static constexpr std::string_view name = "ptp_pdelay_req";
+  using wire = nanowire::wire::ptp_pdelay_req_body;
+};
+template <>
+struct layer_info<nanowire::ptp_delay_resp_body> {
+  static constexpr std::string_view name = "ptp_delay_resp";
+  using wire = nanowire::wire::ptp_delay_resp_body;
+};
+template <>
+struct layer_info<nanowire::ptp_announce_body> {
+  static constexpr std::string_view name = "ptp_announce";
+  using wire = nanowire::wire::ptp_announce_body;
+};
+template <>
+struct layer_info<nanowire::ptp_followup_info_tlv> {
+  static constexpr std::string_view name = "ptp_fui";
+  using wire = nanowire::wire::ptp_followup_info_tlv;
+};
 
 // ---------------------------------------------------------------------------------------------
 // user-facing names: nanocraft::proto
@@ -297,11 +344,20 @@ namespace proto {
 using nanocraft::operator/;
 
 using nanowire::eth;
+using nanowire::ipdum_long_header;
+using nanowire::ipdum_short_header;
 using nanowire::ipv4;
 using nanowire::ipv6;
 using nanowire::ipv6_frag;
+using nanowire::ptp_announce_body;
+using nanowire::ptp_delay_resp_body;
+using nanowire::ptp_followup_info_tlv;
+using nanowire::ptp_header;
+using nanowire::ptp_pdelay_req_body;
+using nanowire::ptp_sync_body;
 using nanowire::sd_entry;
 using nanowire::sd_option;
+using nanowire::sd_options_length;
 using nanowire::soad_pdu_header;
 using nanowire::someip;
 using nanowire::someip_tp;
@@ -318,6 +374,9 @@ using nanowire::mac_addr;
 
 namespace ethertype = nanowire::ethertype;
 namespace ip_proto = nanowire::ip_proto;
+namespace port = nanowire::port;
+namespace ptp_msg_type = nanowire::ptp_msg_type;
+namespace ptp_tlv_type = nanowire::ptp_tlv_type;
 namespace tcp_flag = nanowire::tcp_flag;
 namespace someip_type = nanowire::someip_type;
 namespace someip_rc = nanowire::someip_rc;

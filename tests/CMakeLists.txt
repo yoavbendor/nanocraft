@@ -1,4 +1,4 @@
-set(_nanocraft_tests test_checksum test_template test_segment test_nanowire test_pcap test_replay test_linux_tx)
+set(_nanocraft_tests test_checksum test_template test_segment test_nanowire test_pcap test_replay test_linux_tx test_extensions)
 foreach(t ${_nanocraft_tests})
   add_executable(${t} ${t}.cpp)
   # nanom::shark: an independent pcap/pcapng scanner (oracle for the writers).
