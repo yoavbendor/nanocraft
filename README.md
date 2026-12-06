@@ -255,6 +255,21 @@ bench/callgrind.sh build/bench/craft_bench             # instructions/frame per 
 - a naive RFC 1071 checksum;
 - reference reassemblers for SOME/IP-TP and IPv4/IPv6 fragments;
 - nanocraft's strict reader and nanom_shark's block scanner;
+- **Extensions (`nanom` `181cfad` + `nanowire` `771a5a6`):**
+  - **Custom `nanom::wire_codec<T>` fields:** `compile()`, `set<"path">()`, `patch<"path">()`, and
+    `frame_ref::set()` encode user-defined fixed-point, `float16`, scaled, and validated-enum wire
+    fields with full RFC 1624 incremental checksum support.
+  - **IEEE 1588v2 / 802.1AS PTP layers:** `ptp_header`, `ptp_sync_body`, `ptp_pdelay_req_body`,
+    `ptp_delay_resp_body`, `ptp_announce_body`, `ptp_followup_info_tlv` stack over `eth{} / vlan{}`
+    (L2 `0x88F7`) or `udp{}` (ports `319`/`320`).
+  - **AUTOSAR E2E & custom CRC trailers (`<nanocraft/e2e.hpp>`):** `e2e_protector` (rolling counter
+    + `bad_crc` / `repeat_counter` / `skip_counter` fault injection) and `crc_trailer<Crc>`
+    plugging into `prepare()`/`commit()`.
+  - **Serial wire framing (`<nanocraft/serial_framing.hpp>`):** opt-in COBS / SLIP / HDLC output
+    adapters over `<nanom/framing.hpp>`.
+  - **Diagnostics (`<nanocraft/debug.hpp>`):** opt-in `explain_template(t)` and `explain_frame(t, buf)`.
+- `test_extensions` covers all of the above (round-tripped against `nanowire::packet::parse` and
+  `nanowire::e2e::checker`).
 - python `dpkt` and `scapy` (`pip install dpkt scapy`; the test is skipped without them): every
   IPv4 / UDP / TCP checksum and length over IPv4 and IPv6 recomputed by scapy.
 

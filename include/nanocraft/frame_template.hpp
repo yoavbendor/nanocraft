@@ -136,7 +136,9 @@ namespace detail {
 
 template <class F>
 constexpr field_kind kind_of() {
-  if constexpr (requires { F::bits; F::order; typename F::value_type; } && !requires(F f) { f.raw; }) {
+  if constexpr (nanom::CustomWireCodec<F>) {
+    return kind_of<typename nanom::wire_codec<std::remove_cvref_t<F>>::wire_type>();
+  } else if constexpr (requires { F::bits; F::order; typename F::value_type; } && !requires(F f) { f.raw; }) {
     static_assert(std::is_unsigned_v<typename F::value_type>, "nanocraft: signed bit fields are not patchable");
     return F::order == nanom::bit_order::msb0 ? field_kind::bits_msb0 : field_kind::bits_lsb0;
   } else if constexpr (requires(F f) { f.raw; F::order; typename F::value_type; }) {
@@ -154,7 +156,8 @@ constexpr field_kind kind_of() {
 
 template <class F>
 constexpr std::size_t byte_size_of() {
-  if constexpr (requires(F f) { f.raw; }) return sizeof(typename F::value_type);
+  if constexpr (nanom::CustomWireCodec<F>) return byte_size_of<typename nanom::wire_codec<std::remove_cvref_t<F>>::wire_type>();
+  else if constexpr (requires(F f) { f.raw; }) return sizeof(typename F::value_type);
   else return sizeof(F);
 }
 
@@ -216,7 +219,7 @@ struct stack_meta {
             d.kind = K;
             const std::size_t bit = offsets[li] * 8 + offs[fi++];
             if constexpr (K == field_kind::bits_msb0 || K == field_kind::bits_lsb0) {
-              constexpr unsigned n = F::bits;
+              constexpr unsigned n = unsigned(nanom::wire_bits_v<F>);
               const std::size_t pos = bit % 8;
               d.off = std::uint16_t(bit / 8);
               d.len = std::uint16_t((pos + n + 7) / 8);
@@ -729,7 +732,22 @@ class frame_template {
     static constexpr field_desc f = meta::fields[I];
     assert(frame.size() >= header_size);
     std::byte* fr = frame.data();
-    if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
+    if constexpr (nanom::CustomWireCodec<std::remove_cvref_t<V>>) {
+      auto enc = nanom::wire_codec<std::remove_cvref_t<V>>::encode(v);
+      auto apply_raw = [&](const auto& raw) {
+        using R = std::remove_cvref_t<decltype(raw)>;
+        if constexpr (requires { raw.get(); }) patch<Path>(frame, raw.get());
+        else if constexpr (requires { raw.v; }) patch<Path>(frame, raw.v);
+        else if constexpr (detail::is_byte_range<R>::value) patch<Path>(frame, raw);
+        else patch<Path>(frame, std::uint64_t(raw));
+      };
+      if constexpr (requires { enc.has_value(); *enc; }) {
+        if (!enc) return;
+        apply_raw(*enc);
+      } else {
+        apply_raw(enc);
+      }
+    } else if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
       static_assert(f.kind == field_kind::bytes, "nanocraft: byte range passed to a non-byte-array field");
       constexpr std::size_t ext = detail::byte_range_extent<std::remove_cvref_t<V>>::value;
       if constexpr (ext != std::dynamic_extent) {
@@ -743,7 +761,7 @@ class frame_template {
       });
     } else {
       static_assert(std::is_integral_v<V> || std::is_enum_v<V>,
-                    "nanocraft: patch() takes an integer or a byte array");
+                    "nanocraft: patch() takes an integer, a byte array, or a nanom::wire_codec type");
       patch_ct<I>(fr, [&] { detail::write_field(fr, f, std::uint64_t(v)); });
     }
   }
@@ -955,7 +973,22 @@ class frame_template {
   NANOCRAFT_INLINE void set_index(const V& v) noexcept {
     static constexpr field_desc f = meta::fields[I];
     std::byte* img = img_.data();
-    if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
+    if constexpr (nanom::CustomWireCodec<std::remove_cvref_t<V>>) {
+      auto enc = nanom::wire_codec<std::remove_cvref_t<V>>::encode(v);
+      auto apply_raw = [&](const auto& raw) {
+        using R = std::remove_cvref_t<decltype(raw)>;
+        if constexpr (requires { raw.get(); }) set_index<I>(raw.get());
+        else if constexpr (requires { raw.v; }) set_index<I>(raw.v);
+        else if constexpr (detail::is_byte_range<R>::value) set_index<I>(raw);
+        else set_index<I>(std::uint64_t(raw));
+      };
+      if constexpr (requires { enc.has_value(); *enc; }) {
+        if (!enc) return;
+        apply_raw(*enc);
+      } else {
+        apply_raw(enc);
+      }
+    } else if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
       static_assert(f.kind == field_kind::bytes, "nanocraft: byte range passed to a non-byte-array field");
       constexpr std::size_t ext = detail::byte_range_extent<std::remove_cvref_t<V>>::value;
       if constexpr (ext != std::dynamic_extent) {
@@ -968,7 +1001,8 @@ class frame_template {
         if (f.len > 0) std::memcpy(img + f.off, v.data(), f.len);
       });
     } else {
-      static_assert(std::is_integral_v<V> || std::is_enum_v<V>, "nanocraft: set() takes an integer or a byte array");
+      static_assert(std::is_integral_v<V> || std::is_enum_v<V>,
+                    "nanocraft: set() takes an integer, a byte array, or a nanom::wire_codec type");
       patch_ct<I>(img, [&] { detail::write_field(img, f, std::uint64_t(v)); });
     }
   }
@@ -1119,7 +1153,22 @@ class frame_ref {
   void set(const V& v) noexcept {
     constexpr field_id id = frame_template<L...>::template id<Path>();
     static constexpr field_desc fd = meta::fields[id.index];
-    if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
+    if constexpr (nanom::CustomWireCodec<std::remove_cvref_t<V>>) {
+      auto enc = nanom::wire_codec<std::remove_cvref_t<V>>::encode(v);
+      auto apply_raw = [&](const auto& raw) {
+        using R = std::remove_cvref_t<decltype(raw)>;
+        if constexpr (requires { raw.get(); }) set<Path>(raw.get());
+        else if constexpr (requires { raw.v; }) set<Path>(raw.v);
+        else if constexpr (detail::is_byte_range<R>::value) set<Path>(raw);
+        else set<Path>(std::uint64_t(raw));
+      };
+      if constexpr (requires { enc.has_value(); *enc; }) {
+        if (!enc) return;
+        apply_raw(*enc);
+      } else {
+        apply_raw(enc);
+      }
+    } else if constexpr (detail::is_byte_range<std::remove_cvref_t<V>>::value) {
       static_assert(fd.kind == field_kind::bytes, "nanocraft: byte range passed to a non-byte-array field");
       constexpr std::size_t ext = detail::byte_range_extent<std::remove_cvref_t<V>>::value;
       if constexpr (ext != std::dynamic_extent) {
@@ -1130,7 +1179,8 @@ class frame_ref {
       }
       set(id, std::as_bytes(std::span(v)));
     } else {
-      static_assert(std::is_integral_v<V> || std::is_enum_v<V>, "nanocraft: set() takes an integer or a byte array");
+      static_assert(std::is_integral_v<V> || std::is_enum_v<V>,
+                    "nanocraft: set() takes an integer, a byte array, or a nanom::wire_codec type");
       set(id, std::uint64_t(v));
     }
   }

@@ -1,0 +1,24 @@
+# nanocraft
+
+> Header-only C++23 realtime packet crafting engine built on `nanowire` (`771a5a6`) and `nanom`
+> (`181cfad`). Compiles a fixed protocol stack (`eth{} / ipv4{} / udp{} / ...`) once into a prebuilt
+> byte image + compile-time patch-point table, then crafts frames at ~3.5 ns/frame with RFC 1624
+> incremental checksums, zero allocations, segmentation, fault injection, pcap/pcapng I/O, and
+> Linux `AF_PACKET` TX. Apache-2.0.
+
+## Headers (`include/nanocraft/`)
+
+- `frame_template.hpp`: `compile(stack)`, `t.set<"layer.field">(v)`, `t.patch<"layer.field">(buf, v)`, `t.prepare()`/`t.commit()`/`t.write()`, `t.inject(faults)`, `frame_ref`. Supports `be<>`, `le<>`, `ubits<>`, byte arrays, and `nanom::CustomWireCodec<T>` (`wire_codec<T>`).
+- `nanowire_layers.hpp`: `layer_info<>` for `nanowire` builders (Eth, VLAN/QinQ, IPv4/IPv6/Frag, UDP, TCP, SOME/IP, SOME/IP-TP, SOME/IP-SD, SoAd, IpduM, IEEE 1588v2/802.1AS PTP) + `nanocraft::proto` namespace.
+- `e2e.hpp` *(opt-in)*: `e2e_protector` (AUTOSAR E2E Profiles 1/2/4/5/6/7/11/22 + `e2e_faults`: `bad_crc`, `repeat_counter`, `skip_counter`) and `crc_trailer<Crc>` over `prepare()`/`commit()`.
+- `serial_framing.hpp` *(opt-in)*: COBS / SLIP / HDLC output framing adapters over `<nanom/framing.hpp>`.
+- `debug.hpp` *(opt-in)*: `explain_template(t)` and `explain_frame(t, frame)` over `<nanom/debug.hpp>`.
+- `segment.hpp`, `gather.hpp`, `pcap_writer.hpp`, `pcap_reader.hpp`, `replay.hpp`, `linux_tx.hpp`, `checksum.hpp`.
+
+## Build & Test
+
+```sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNANOCRAFT_WERROR=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure -j
+```
